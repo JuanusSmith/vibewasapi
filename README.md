@@ -17,12 +17,16 @@
 - **Clear status in the settings window.** The Now playing box shows the device, exclusive or shared mode, the format, and whether playback is bit-perfect or dithered. It updates live. If exclusive mode was requested but not used, it says why. A second box lists the formats the selected device accepts in exclusive mode.
 
 ## Install
-1. Copy `out_vibewasapi.dll` into the `Plugins` folder of Winamp or WACUP:
-   - x86 build → Winamp and standard WACUP
-   - x64 build → 64-bit WACUP only
-2. Go to Preferences → Plug-ins → Output, select **Vibe Wasapi**, then click Configure.
+1. Download the DLL for your player from the [latest release](https://github.com/JuanusSmith/vibewasapi/releases/latest):
+   - `out_vibewasapi-x86.dll` → Winamp and standard WACUP
+   - `out_vibewasapi-x64.dll` → 64-bit WACUP only
+2. Rename it to `out_vibewasapi.dll`, so it replaces any earlier version instead of being listed twice.
+3. Close the player, then copy the DLL into its `Plugins` folder.
+4. Start the player, go to Preferences → Plug-ins → Output, select **Vibe Wasapi**, then click Configure.
 
 Settings are saved in `winamp.ini` under `[out_vibewasapi]`. They take effect from the next track.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## Build
 **Visual Studio** (2019 or later, Developer prompt):
@@ -31,6 +35,8 @@ cmake -B build -A Win32
 cmake --build build --config Release
 ```
 Use `-A x64` for a 64-bit build. Both builds link the C runtime statically, so no redistributable is needed.
+
+If CMake says the compiler "is not a full path to an existing compiler tool", Visual Studio has been updated since the `build` folder was made. Delete the `build` folder and run the commands again.
 
 **MinGW-w64** (Linux or MSYS2):
 ```
@@ -54,11 +60,11 @@ In exclusive mode the plug-in doesn't resample, so the device must accept the te
 ## How it works
 Winamp's threads and the audio thread are kept apart, so a slow device can't freeze the player and a busy player can't interrupt the sound.
 
-1. Winamp's decoder writes audio into a lock-free ring buffer.
-2. Pause and seek requests are recorded as the desired state, so the audio thread can't miss one, even while it is reconnecting a device.
+1. Winamp's decoder writes audio into a lock-free ring buffer. The buffer length setting controls its size, but it always holds at least 4,096 frames, so a block of decoded audio fits even at low sample rates.
+2. Pause and seek requests are recorded as the desired state, so the audio thread can't miss one, even while it is reconnecting a device. A pause pressed during a track change applies to the new track.
 3. One MTA render thread makes every playback call to WASAPI. It wakes on the device's event, converts audio from the ring buffer into the device format, and fills any gap with silence.
 4. A device monitor receives Windows notifications when devices appear, disappear, or become the default. The render thread reconnects accordingly.
-5. The plug-in records how much silence went out before real audio. That lets it turn the device clock position into song time exactly, so `GetOutputTime` and `IsPlaying` (used for end-of-track drain) stay correct even after underruns. Silence is only subtracted once it has actually played, so the time never jumps backwards.
+5. The plug-in records how much silence went out before real audio. That lets it turn the device clock position into song time exactly, so `GetOutputTime` and `IsPlaying` (used for end-of-track drain) stay correct even after underruns. Silence is only subtracted once it has actually played, so the time never jumps backwards. The audio still to be heard is counted as everything written minus everything played, so audio on its way to the device is never missed.
 6. Pause, seek and stop first fade the sound to silence and wait until the faded audio has played. If the queued audio runs out mid-fade, the sound is already silent, so there is nothing to wait for. Only then is the device stopped and cleared, and playback fades back in if it continues. While a seek is being carried out, the time display shows the seek target.
 7. For gapless playback, `IsPlaying` reports the end of a track while about 500 ms of audio is still queued, so Winamp starts the next track early. The stream keeps playing that audio after `Close`. If the next `Open` has the same format and settings, the new track's audio follows straight on. Otherwise the old track finishes first and a fresh stream starts.
 
@@ -79,6 +85,7 @@ Winamp's threads and the audio thread are kept apart, so a slow device can't fre
 | `src/settings.*` | Loading and saving options |
 | `src/config_dialog.*` | The settings window |
 | `src/version.h` | The version number used throughout the plug-in |
+| `CHANGELOG.md` | What changed in each version |
 | `tests/` | Automated tests and the manual smoke test |
 
 ## Ideas for future versions
