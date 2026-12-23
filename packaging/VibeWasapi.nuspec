@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Describes the package in the repository's Packages section. It holds the same DLLs
+     as the GitHub release; .github/workflows/package.yml builds and publishes it. -->
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>VibeWasapi</id>
+    <version>$version$</version>
+    <title>Vibe Wasapi</title>
+    <authors>Juanus Smith</authors>
+    <description>WASAPI exclusive and shared-mode output plug-in for Winamp and WACUP. Copy tools/x86/out_vibewasapi.dll (Winamp and standard WACUP) or tools/x64/out_vibewasapi.dll (64-bit WACUP) into the player's Plugins folder.</description>
+    <license type="expression">MIT</license>
+    <readme>README.md</readme>
+    <projectUrl>https://github.com/JuanusSmith/vibewasapi</projectUrl>
+    <repository type="git" url="https://github.com/JuanusSmith/vibewasapi" />
+    <tags>winamp wacup wasapi audio plugin native</tags>
+  </metadata>
+  <files>
+    <file src="dll\x86\out_vibewasapi.dll" target="tools\x86" />
+    <file src="dll\x64\out_vibewasapi.dll" target="tools\x64" />
+    <file src="README.md" target="" />
+    <file src="LICENSE" target="" />
+    <file src="CHANGELOG.md" target="" />
+  </files>
+</package>

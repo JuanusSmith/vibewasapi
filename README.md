@@ -17,16 +17,18 @@
 - **Clear status in the settings window.** The Now playing box shows the device, exclusive or shared mode, the format, and whether playback is bit-perfect or dithered. It updates live. If exclusive mode was requested but not used, it says why. A second box lists the formats the selected device accepts in exclusive mode.
 
 ## Install
-1. Download the DLL for your player from the [latest release](https://github.com/JuanusSmith/vibewasapi/releases/latest):
-   - `out_vibewasapi-x86.dll` → Winamp and standard WACUP
-   - `out_vibewasapi-x64.dll` → 64-bit WACUP only
-2. Rename it to `out_vibewasapi.dll`, so it replaces any earlier version instead of being listed twice.
-3. Close the player, then copy the DLL into its `Plugins` folder.
+1. Download the zip for your player from the [latest release](https://github.com/JuanusSmith/vibewasapi/releases/latest) and extract it:
+   - the zip ending in `-x86` → Winamp and standard WACUP
+   - the zip ending in `-x64` → 64-bit WACUP only
+2. Close the player.
+3. Copy `out_vibewasapi.dll` into the player's `Plugins` folder, replacing any earlier version. (If you download a DLL on its own instead of a zip, rename it to `out_vibewasapi.dll` first, so the plug-in isn't listed twice.)
 4. Start the player, go to Preferences → Plug-ins → Output, select **Vibe Wasapi**, then click Configure.
 
 Settings are saved in `winamp.ini` under `[out_vibewasapi]`. They take effect from the next track.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+The same DLLs are also published as a NuGet package, **VibeWasapi**, in the repository's [Packages](https://github.com/JuanusSmith/vibewasapi/packages) section. GitHub asks for an account and access token to download it, so the zip is easier for most people.
 
 ## Build
 **Visual Studio** (2019 or later, Developer prompt):
@@ -86,6 +88,7 @@ Winamp's threads and the audio thread are kept apart, so a slow device can't fre
 | `src/config_dialog.*` | The settings window |
 | `src/version.h` | The version number used throughout the plug-in |
 | `CHANGELOG.md` | What changed in each version |
+| `packaging/` | Describes the NuGet package, published by `.github/workflows/package.yml` |
 | `tests/` | Automated tests and the manual smoke test |
 
 ## Ideas for future versions

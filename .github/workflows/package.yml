@@ -1,0 +1,51 @@
+# Publishes the DLLs of a GitHub release to the repository's Packages section.
+# Runs by itself when a release is published, or by hand for an existing release.
+# It packages the DLLs attached to the release rather than building new ones, so the
+# package and the release always contain exactly the same files.
+name: Publish package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to package, for example v0.9"
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the release DLLs
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+(\.\d+)?$') { throw "Unexpected tag: $env:TAG" }
+          foreach ($arch in 'x86', 'x64') {
+            New-Item -ItemType Directory -Force "dll/$arch" | Out-Null
+            gh release download $env:TAG --pattern "out_vibewasapi-$arch.dll" --output "dll/$arch/out_vibewasapi.dll"
+            if ($LASTEXITCODE) { throw "The release has no $arch DLL" }
+          }
+          Get-FileHash dll/*/*.dll | Format-List
+
+      - name: Build the package
+        shell: pwsh
+        run: |
+          nuget pack packaging/VibeWasapi.nuspec -BasePath . -Version $env:TAG.Substring(1) -OutputDirectory out -NoDefaultExcludes
+          if ($LASTEXITCODE) { throw "Packing failed" }
+
+      - name: Publish the package
+        shell: pwsh
+        run: |
+          $package = (Get-Item out/*.nupkg).FullName
+          dotnet nuget push $package --source "https://nuget.pkg.github.com/$env:GITHUB_REPOSITORY_OWNER/index.json" --api-key $env:GH_TOKEN --skip-duplicate
+          if ($LASTEXITCODE) { throw "Publishing failed" }
