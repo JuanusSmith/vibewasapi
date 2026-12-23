@@ -18,7 +18,7 @@
     <file src="dll\x86\out_vibewasapi.dll" target="tools\x86" />
     <file src="dll\x64\out_vibewasapi.dll" target="tools\x64" />
     <file src="README.md" target="" />
-    <file src="LICENSE" target="" />
+    <file src="LICENSE" target="LICENSE" />
     <file src="CHANGELOG.md" target="" />
   </files>
 </package>
