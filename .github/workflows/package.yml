@@ -1,8 +1,12 @@
-# Publishes the DLLs of a GitHub release to the repository's Packages section.
+# Packages the DLLs of a GitHub release in two ways:
+#   * a zip for each architecture, attached to the release for people to download
+#   * a NuGet package in the repository's Packages section
+#
 # Runs by itself when a release is published, or by hand for an existing release.
-# It packages the DLLs attached to the release rather than building new ones, so the
-# package and the release always contain exactly the same files.
-name: Publish package
+# It uses the DLLs attached to the release rather than building new ones, so every
+# download contains exactly the same files. The release must therefore have
+# out_vibewasapi-x86.dll and out_vibewasapi-x64.dll attached when it is published.
+name: Package release
 
 on:
   release:
@@ -12,9 +16,13 @@ on:
       tag:
         description: "Release tag to package, for example v0.9"
         required: true
+      replace_zips:
+        description: "Replace zips that are already on the release"
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write  # To attach the zips to the release
   packages: write
 
 jobs:
@@ -23,6 +31,7 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       GH_TOKEN: ${{ github.token }}
+      REPLACE_ZIPS: ${{ inputs.replace_zips || false }}
     steps:
       - uses: actions/checkout@v5
 
@@ -36,6 +45,23 @@ jobs:
             if ($LASTEXITCODE) { throw "The release has no $arch DLL" }
           }
           Get-FileHash dll/*/*.dll | Format-List
+
+      - name: Attach the zips to the release
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE LICENSE.txt  # So Windows can open it with a double-click
+          $existing = gh release view $env:TAG --json assets --jq '.assets[].name'
+          if ($LASTEXITCODE) { throw "Could not read the release" }
+          foreach ($arch in 'x86', 'x64') {
+            $zip = "vibewasapi-$env:TAG-$arch.zip"
+            if ($existing -contains $zip -and $env:REPLACE_ZIPS -ne 'true') {
+              Write-Host "$zip is already on the release; leaving it alone"
+              continue
+            }
+            Compress-Archive -Path "dll/$arch/out_vibewasapi.dll", README.md, CHANGELOG.md, LICENSE.txt -DestinationPath $zip
+            gh release upload $env:TAG $zip --clobber
+            if ($LASTEXITCODE) { throw "Could not upload $zip" }
+          }
 
       - name: Build the package
         shell: pwsh

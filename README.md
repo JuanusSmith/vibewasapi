@@ -88,7 +88,8 @@ Winamp's threads and the audio thread are kept apart, so a slow device can't fre
 | `src/config_dialog.*` | The settings window |
 | `src/version.h` | The version number used throughout the plug-in |
 | `CHANGELOG.md` | What changed in each version |
-| `packaging/` | Describes the NuGet package, published by `.github/workflows/package.yml` |
+| `packaging/` | Describes the NuGet package |
+| `.github/workflows/` | Builds and tests every change, and makes the zips and NuGet package for each release |
 | `tests/` | Automated tests and the manual smoke test |
 
 ## Ideas for future versions
