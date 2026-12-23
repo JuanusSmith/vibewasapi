@@ -58,5 +58,6 @@ void ConvertFrames(const unsigned char* in, unsigned char* out, size_t frames,
 
 // Calculates per-channel gains from Winamp's volume (0..255) and pan (-128..128).
 // `gains` must have room for `channels` values. Returns false when volume is full
-// and pan is centred, meaning the audio should pass through untouched.
+// and pan has no effect (it is centred, or the audio is not stereo), meaning the audio
+// should pass through untouched.
 bool ComputeGains(int volume, int pan, int channels, float* gains);

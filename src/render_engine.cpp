@@ -59,14 +59,14 @@ HRESULT RenderEngine::start(const StreamParams& params) {
     if (!wake_ || !ready_ || !flushAck_) return E_FAIL;
 
     params_ = params;
-    control_.reset();
+    control_.resetFlushes();
     tracker_.restartAt(0);
     fader_.setLevel(1.f);  // A new stream starts at full level, so its first notes are untouched
     fadeFrames_ = (long long)params_.format.sampleRate * kFadeMs / 1000;
     played_.store(0);
-    submitted_.store(0);
     paused_ = false;
     settling_ = false;
+    justPrimed_ = false;
     retryNow_ = false;
     seenFlush_ = 0;
     quit_.store(false);
@@ -119,7 +119,6 @@ void RenderEngine::flush() {
         WaitForSingleObject(flushAck_, kFlushTimeoutMs - elapsed);
     }
     played_.store(0);
-    submitted_.store(0);
 }
 
 bool RenderEngine::beginLinger() {
@@ -237,12 +236,15 @@ void RenderEngine::mainLoop() {
         const DWORD handleCount = device_.isOpen() ? 2 : 1;
         const DWORD woke = WaitForMultipleObjects(handleCount, handles, FALSE, kLoopTimeoutMs);
 
+        justPrimed_ = false;
         if (reconcile()) break;  // True when it is time to stop
         handleDeviceEvents();
 
         if (device_.isOpen()) {
-            if (woke == WAIT_OBJECT_0 + 1 && !paused_) {
-                // The device asked for more audio.
+            if (woke == WAIT_OBJECT_0 + 1 && !paused_ && !justPrimed_) {
+                // The device asked for more audio. (If reconcile() has just restarted it
+                // with a full buffer, that request is out of date. An exclusive-mode
+                // driver may reject a second buffer it did not ask for.)
                 if (FAILED(fillDevice())) {
                     onDeviceLost();
                     continue;
@@ -268,6 +270,9 @@ HRESULT RenderEngine::openAndStart() {
     if (SUCCEEDED(hr)) hr = fillDevice();
     if (SUCCEEDED(hr) && !paused_) hr = device_.start();
     if (FAILED(hr)) {
+        // Any audio already moved to this device is lost, and the next device's clock
+        // starts again at zero, so carry on counting from the end of that audio.
+        tracker_.restartAt(tracker_.submittedFrames());
         device_.close();
         return hr;
     }
@@ -325,14 +330,13 @@ bool RenderEngine::reconcile() {
 // Applies a pause and/or seek once the sound is silent.
 void RenderEngine::settle(bool flushPending, bool wantPaused) {
     // Clear the device's buffer so stale audio cannot play later. Clearing also resets
-    // the device clock, so the position count restarts from what was actually heard.
+    // the device clock, so the position count restarts from the end of the audio the
+    // device was given. Normally all of it has been heard by now; if the wait timed
+    // out, the rest is gone, and the next audio in the ring still starts there.
     if (device_.isOpen() && !paused_) {
-        const long long heard = heardFrames();
         device_.stop();
         device_.reset();
-        tracker_.restartAt(heard);
-        played_.store(heard);
-        submitted_.store(tracker_.submittedFrames());
+        skipToSubmitted();
     }
 
     if (flushPending) {
@@ -341,7 +345,6 @@ void RenderEngine::settle(bool flushPending, bool wantPaused) {
         params_.ring->applyDiscard();
         tracker_.restartAt(0);
         played_.store(0);
-        submitted_.store(0);
         seenFlush_ = control_.latestFlush();
         control_.markFlushCompleted(seenFlush_);
         SetEvent(flushAck_);
@@ -356,6 +359,7 @@ void RenderEngine::settle(bool flushPending, bool wantPaused) {
 void RenderEngine::startWithFadeIn() {
     fader_.setLevel(0.f);
     fader_.fadeTo(1.f, fadeFrames_);
+    justPrimed_ = true;
     HRESULT hr = fillDevice();
     if (SUCCEEDED(hr)) hr = device_.start();
     if (FAILED(hr)) onDeviceLost();
@@ -378,11 +382,13 @@ bool RenderEngine::heardAllAudio() {
     return tracker_.playedFrames(deviceFrames) >= tracker_.submittedFrames();
 }
 
-// The song position actually heard so far.
-long long RenderEngine::heardFrames() {
-    long long deviceFrames = 0;
-    if (FAILED(device_.readDeviceFrames(&deviceFrames))) return played_.load();
-    return tracker_.playedFrames(deviceFrames);
+// Restarts the position count at the end of the audio already taken from the ring.
+// Audio still inside a device that is cleared or lost never plays, so counting on from
+// what was heard would leave the song time behind the music for the rest of the track.
+void RenderEngine::skipToSubmitted() {
+    const long long position = tracker_.submittedFrames();
+    tracker_.restartAt(position);
+    played_.store(position);
 }
 
 // Reacts to the flags raised by DeviceMonitor.
@@ -419,7 +425,7 @@ void RenderEngine::handleLinger() {
 
 // Closes the device but keeps the song position, so playback can continue later.
 void RenderEngine::onDeviceLost() {
-    tracker_.restartAt(played_.load());
+    skipToSubmitted();
     device_.close();
     settling_ = false;
     lastRetryTick_ = GetTickCount();
@@ -446,5 +452,4 @@ void RenderEngine::publishPosition() {
     if (FAILED(device_.readDeviceFrames(&deviceFrames))) return;
 
     played_.store(tracker_.playedFrames(deviceFrames));
-    submitted_.store(tracker_.submittedFrames());
 }

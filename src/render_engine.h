@@ -43,7 +43,8 @@ public:
     // Destroys the signalling events. Call once when the plug-in unloads.
     void shutdown();
 
-    // Starts the render thread and waits for the device to open.
+    // Starts the render thread and waits for the device to open. A pause requested
+    // beforehand still applies; clear it with setPaused(false) if it is out of date.
     HRESULT start(const StreamParams& params);
 
     // Stops the render thread and releases the device. With `fadeOut`, audible
@@ -72,10 +73,9 @@ public:
     void setVolume(int volume) { volume_.store(volume); }
     void setPan(int pan) { pan_.store(pan); }
 
-    // Song positions, in frames since the stream started or was last seeked,
-    // published by the render thread.
+    // The song position being heard, in frames since the stream started or was last
+    // seeked, published by the render thread.
     long long playedFrames() const { return played_.load(); }
-    long long submittedFrames() const { return submitted_.load(); }
 
     int latencyMs() const { return latencyMs_.load(); }
 
@@ -104,7 +104,7 @@ private:
     void startWithFadeIn();
     void resumeDevice();
     bool heardAllAudio();
-    long long heardFrames();
+    void skipToSubmitted();
 
     void handleDeviceEvents();
     void handleLinger();
@@ -129,7 +129,6 @@ private:
 
     // Values shared with Winamp's threads.
     std::atomic<long long> played_{0};
-    std::atomic<long long> submitted_{0};
     std::atomic<int> volume_{255};
     std::atomic<int> pan_{0};
     std::atomic<int> latencyMs_{0};
@@ -151,6 +150,7 @@ private:
     DeviceMonitor* monitor_ = NULL;
     bool paused_ = false;      // The device is actually paused (not just requested)
     bool settling_ = false;    // A fade-out is in progress before pausing, seeking or stopping
+    bool justPrimed_ = false;  // This pass of the loop restarted the device with a full buffer
     DWORD settleStartTick_ = 0;
     bool retryNow_ = false;
     DWORD lastRetryTick_ = 0;

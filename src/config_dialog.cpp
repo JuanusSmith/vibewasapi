@@ -34,16 +34,22 @@ struct DialogState {
 };
 
 // Fills the device list. The first entry is always "System default device".
-void FillDeviceList(HWND combo, std::vector<std::wstring>& deviceIds) {
+//
+// Windows only lists devices that are connected. If the saved device is not among
+// them (Bluetooth headphones that are switched off, for example), it is added at the
+// end, so clicking OK cannot silently replace the user's choice with the default.
+void FillDeviceList(HWND combo, std::vector<std::wstring>& deviceIds, const std::wstring& savedId) {
     deviceIds.clear();
     deviceIds.push_back(L"");
     SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"System default device");
 
+    bool savedListed = savedId.empty();
+    std::wstring savedName;
     IMMDeviceEnumerator* enumerator = NULL;
-    if (FAILED(CreateDeviceEnumerator(&enumerator))) return;
+    if (FAILED(CreateDeviceEnumerator(&enumerator))) enumerator = NULL;
 
     IMMDeviceCollection* devices = NULL;
-    if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &devices))) {
+    if (enumerator && SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &devices))) {
         UINT count = 0;
         devices->GetCount(&count);
         for (UINT i = 0; i < count; ++i) {
@@ -55,13 +61,27 @@ void FillDeviceList(HWND combo, std::vector<std::wstring>& deviceIds) {
             if (SUCCEEDED(device->GetId(&id)) && !name.empty()) {
                 SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)name.c_str());
                 deviceIds.push_back(id);
+                if (savedId == id) savedListed = true;
             }
             if (id) CoTaskMemFree(id);
             device->Release();
         }
         devices->Release();
     }
-    enumerator->Release();
+
+    if (!savedListed) {
+        // Windows usually still knows the name of a device that is switched off.
+        IMMDevice* device = NULL;
+        if (enumerator && SUCCEEDED(enumerator->GetDevice(savedId.c_str(), &device))) {
+            savedName = DeviceFriendlyName(device);
+            device->Release();
+        }
+        if (savedName.empty()) savedName = L"Saved device";
+        savedName += L" (not connected)";
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)savedName.c_str());
+        deviceIds.push_back(savedId);
+    }
+    if (enumerator) enumerator->Release();
 }
 
 // Shows the latest playback status, if it has changed.
@@ -100,7 +120,7 @@ void RefreshFormats(HWND dialog, DialogState& state) {
 // Copies the settings into the window's controls.
 void PopulateControls(HWND dialog, DialogState& state) {
     HWND combo = GetDlgItem(dialog, IDC_DEVICE);
-    FillDeviceList(combo, state.deviceIds);
+    FillDeviceList(combo, state.deviceIds, state.settings.deviceId);
 
     int selected = 0;
     for (size_t i = 1; i < state.deviceIds.size(); ++i) {

@@ -133,12 +133,13 @@ void ConvertFrames(const unsigned char* in, unsigned char* out, size_t frames,
 }
 
 bool ComputeGains(int volume, int pan, int channels, float* gains) {
+    if (channels != 2) pan = 0;                   // Pan only applies to stereo
     if (volume >= 255 && pan == 0) return false;  // Keep the bit-perfect path
 
     // Squaring the volume gives a curve that sounds more even to the ear.
     const float level = volume <= 0 ? 0.f : (float)(volume / 255.0) * (float)(volume / 255.0);
 
-    // Pan only applies to stereo: turning toward one side lowers the other side.
+    // Turning toward one side lowers the other side.
     float left = 1.f, right = 1.f;
     if (channels == 2) {
         if (pan > 0) left = (128 - pan) / 128.f;

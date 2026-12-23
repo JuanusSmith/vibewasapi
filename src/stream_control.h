@@ -13,9 +13,10 @@
 
 class StreamControl {
 public:
-    // Clears all requests. Called before a new stream starts.
-    void reset() {
-        wantPaused_.store(false);
+    // Forgets old seeks. Called before a new stream starts. The pause state is kept,
+    // because the user may press Pause while the next track is still opening; Open in
+    // plugin.cpp decides when an old pause should be cleared.
+    void resetFlushes() {
         flushRequested_.store(0);
         flushCompleted_.store(0);
     }

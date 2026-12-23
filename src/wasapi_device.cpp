@@ -325,6 +325,8 @@ void WasapiDevice::stop() {
 
 void WasapiDevice::reset() {
     if (client_) client_->Reset();
+    // Forget any request for audio made before the reset; it no longer applies.
+    if (audioEvent_) ResetEvent(audioEvent_);
 }
 
 HRESULT WasapiDevice::fill(UINT32 frames, SpscRing& ring, PositionTracker& tracker, const float* gains, Fader& fader) {

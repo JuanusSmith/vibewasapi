@@ -185,6 +185,39 @@ static void TestFormatChangeAfterTrackEnd(Out_Module* module) {
     module->Close();
 }
 
+// Pausing while one track hands over to another must pause the new track.
+static void TestPauseDuringTrackChange(Out_Module* module) {
+    printf("Pause during a track change:\n");
+    if (module->Open(g_rate, 2, 16, 0, 0) < 0) {
+        CHECK(!"Open failed");
+        return;
+    }
+    FeedSilence(module, 800);
+    CHECK(WaitForTrackEnd(module, 5000));
+    module->Close();
+
+    // Open waits for the old track to finish, so this lands while it is waiting.
+    std::thread interfaceThread([&] {
+        Sleep(150);
+        module->Pause(1);
+    });
+    CHECK(module->Open(g_otherRate, 2, g_otherBits, 0, 0) >= 0);
+    interfaceThread.join();
+    FeedSilence(module, 800);
+    CHECK(module->GetOutputTime() < 200);
+    CHECK(module->Pause(0) == 1);
+    FeedSilence(module, 800);
+    CHECK(module->GetOutputTime() > 200);
+
+    // A pause left over when a track is stopped must not affect the next one.
+    module->Pause(1);
+    module->Close();
+    CHECK(module->Open(g_rate, 2, 16, 0, 0) >= 0);
+    FeedSilence(module, 800);
+    CHECK(module->GetOutputTime() > 200);
+    module->Close();
+}
+
 static void TestLingerEndsWithoutNextTrack(Out_Module* module) {
     printf("Last track in the playlist:\n");
     if (module->Open(g_rate, 2, 16, 0, 0) < 0) {
@@ -244,6 +277,7 @@ int wmain(int argc, wchar_t** argv) {
     TestEndOfTrackDrains(module);
     TestGaplessTrackChange(module);
     TestFormatChangeAfterTrackEnd(module);
+    TestPauseDuringTrackChange(module);
     TestLingerEndsWithoutNextTrack(module);
     TestConcurrentCalls(module);
 

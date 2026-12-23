@@ -9,7 +9,7 @@
 - Uses MMCSS "Pro Audio" thread priority.
 - Seek and pause positions are accurate because it reads the WASAPI clock (IAudioClock).
 - **Automatic device recovery.** If the device disconnects, playback waits and continues from the same position as soon as the device returns, however long that takes.
-- If the device disconnects while paused, such as Bluetooth headphones turning off, it reconnects when you unpause.
+- If the device disconnects while paused, such as Bluetooth headphones turning off, it reconnects when you unpause. A selected device that is switched off stays selected in the settings window, marked "(not connected)".
 - When set to **System default device**, playback follows Windows as the default output changes.
 - **Gapless playback.** When the next track has the same sample rate, channels and bit depth, it continues on the same open stream with no gap or click. Other tracks still play their ending in full before the device reopens.
 - **Click-free pause, seek and stop.** The sound fades out over 15 ms before stopping and fades back in on resume. Normal playback is untouched, so it stays bit-perfect.
@@ -58,7 +58,7 @@ Winamp's threads and the audio thread are kept apart, so a slow device can't fre
 2. Pause and seek requests are recorded as the desired state, so the audio thread can't miss one, even while it is reconnecting a device.
 3. One MTA render thread makes every playback call to WASAPI. It wakes on the device's event, converts audio from the ring buffer into the device format, and fills any gap with silence.
 4. A device monitor receives Windows notifications when devices appear, disappear, or become the default. The render thread reconnects accordingly.
-5. The plug-in records how much silence went out before real audio. That lets it turn the device clock position into song time exactly, so `GetOutputTime` and `IsPlaying` (used for end-of-track drain) stay correct even after underruns.
+5. The plug-in records how much silence went out before real audio. That lets it turn the device clock position into song time exactly, so `GetOutputTime` and `IsPlaying` (used for end-of-track drain) stay correct even after underruns. Silence is only subtracted once it has actually played, so the time never jumps backwards.
 6. Pause, seek and stop first fade the sound to silence and wait until the faded audio has played. If the queued audio runs out mid-fade, the sound is already silent, so there is nothing to wait for. Only then is the device stopped and cleared, and playback fades back in if it continues. While a seek is being carried out, the time display shows the seek target.
 7. For gapless playback, `IsPlaying` reports the end of a track while about 500 ms of audio is still queued, so Winamp starts the next track early. The stream keeps playing that audio after `Close`. If the next `Open` has the same format and settings, the new track's audio follows straight on. Otherwise the old track finishes first and a fresh stream starts.
 

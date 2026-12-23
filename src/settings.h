@@ -32,6 +32,14 @@ enum {
     kMaxPeriodMs = 500
 };
 
+// The fewest frames our audio buffer may hold. Input plug-ins wait until there is room
+// for a whole decoded block before writing, so at low sample rates a buffer sized only
+// by time could be too small for a block to ever fit, and playback would never start.
+const long long kMinRingFrames = 4096;
+
+// The length of our audio buffer in frames, for a stream at `sampleRate`.
+long long RingFrames(int ringMs, int sampleRate);
+
 // Returns a copy of `settings` with every numeric option forced into its allowed
 // range, so a hand-edited ini file cannot produce an unusable configuration.
 Settings ClampSettings(Settings settings);

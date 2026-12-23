@@ -11,7 +11,8 @@
 //   * g_lifecycleLock makes Open, Close and Flush run one at a time.
 //   * g_streamLock protects the ring buffer and stream format while they are replaced.
 //     Audio calls share it; Open and Close hold it exclusively only for a moment, and
-//     never while waiting for a device, so the interface stays responsive.
+//     never while waiting for a device, so the interface stays responsive. Flush holds
+//     it just as briefly, so a seek cannot split a Write.
 //   * Everything else uses atomic values, which are safe to read from any thread.
 //     The song-time counters live in TrackTimeline (track_timeline.h).
 //
@@ -113,11 +114,8 @@ std::wstring FindIniPath() {
 }
 
 // Frames still to be heard: audio waiting in the ring plus audio inside the device.
-// The caller must hold g_streamLock (shared) or g_lifecycleLock.
 long long QueuedFrames() {
-    const long long inRing = (long long)(g_ring.pendingBytes() / (size_t)g_format.frameBytes());
-    const long long inDevice = g_engine.submittedFrames() - g_engine.playedFrames();
-    return inRing + (inDevice > 0 ? inDevice : 0);
+    return g_timeline.queuedFrames(g_engine.playedFrames());
 }
 
 // Stops Winamp's access to the stream. The caller must hold g_lifecycleLock.
@@ -185,6 +183,11 @@ int Open(int sampleRate, int channels, int bitsPerSample, int, int) {
 
     EnterCriticalSection(&g_lifecycleLock);
 
+    // A pause left over from an earlier track must not hold up this one. A pause made
+    // while the last track is lingering is different: the user pressed it during the
+    // track change, so it applies to this track, as does one made from here on.
+    if (!g_engine.lingerActive()) g_engine.setPaused(false);
+
     // Gapless: continue the previous track's stream if nothing about it would change.
     if (g_engine.isLingering()) {
         const bool compatible = params.format == g_format && params.settings == g_streamSettings;
@@ -201,8 +204,7 @@ int Open(int sampleRate, int channels, int bitsPerSample, int, int) {
     CloseStreamLocked(false);
 
     // Size the ring as a whole number of frames so a frame never splits across a write.
-    long long ringFrames = (long long)params.settings.ringMs * sampleRate / 1000;
-    if (ringFrames < 1) ringFrames = 1;
+    const long long ringFrames = RingFrames(params.settings.ringMs, sampleRate);
 
     AcquireSRWLockExclusive(&g_streamLock);
     g_format = params.format;
@@ -294,8 +296,11 @@ void SetPan(int pan) {
 void Flush(int timeMs) {
     EnterCriticalSection(&g_lifecycleLock);
     if (g_streamOpen.load()) {
+        // Held so a Write on another thread lands wholly before or wholly after the seek.
+        AcquireSRWLockExclusive(&g_streamLock);
         g_ring.requestDiscard();
         g_timeline.seek(timeMs);   // From here GetOutputTime reports exactly timeMs...
+        ReleaseSRWLockExclusive(&g_streamLock);
         g_engine.flush();          // ...while the old audio fades out and is dropped.
         g_timeline.finishSeek();   // The engine's played count now starts from the target.
     }

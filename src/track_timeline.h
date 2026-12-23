@@ -63,6 +63,17 @@ public:
         endReported_.store(false);  // More audio means this is not the end yet
     }
 
+    // Frames written but not yet heard, given the engine's count of stream frames
+    // played. Counting from what was written, rather than adding up the ring and the
+    // device, means audio on its way from one to the other is never missed.
+    long long queuedFrames(long long streamFramesPlayed) const {
+        // Mid-seek, the played count is still the old one, and none of the new audio
+        // has been heard.
+        if (seekPending_.load()) streamFramesPlayed = 0;
+        const long long queued = streamFramesWritten_.load() - streamFramesPlayed;
+        return queued > 0 ? queued : 0;
+    }
+
     // IsPlaying has told Winamp that this track has finished.
     void markEndReported() { endReported_.store(true); }
     bool endReported() const { return endReported_.load(); }

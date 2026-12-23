@@ -23,6 +23,11 @@ void WriteInt(const std::wstring& iniPath, const wchar_t* key, int value) {
 
 }  // namespace
 
+long long RingFrames(int ringMs, int sampleRate) {
+    const long long frames = (long long)ringMs * sampleRate / 1000;
+    return frames < kMinRingFrames ? kMinRingFrames : frames;
+}
+
 Settings ClampSettings(Settings settings) {
     settings.ringMs = ClampInt(settings.ringMs, kMinRingMs, kMaxRingMs);
     settings.periodMs = ClampInt(settings.periodMs, kMinPeriodMs, kMaxPeriodMs);

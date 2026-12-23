@@ -224,6 +224,13 @@ static void TestGains() {
     CHECK(ComputeGains(255, -64, 2, gains));  // Panned left lowers the right channel
     CHECK(Near(gains[0], 1.0));
     CHECK(Near(gains[1], 0.5));
+
+    // Pan does nothing to audio that isn't stereo, so it must stay bit-perfect.
+    float surround[6] = {0};
+    CHECK(!ComputeGains(255, 64, 1, gains));
+    CHECK(!ComputeGains(255, -64, 6, surround));
+    CHECK(ComputeGains(0, 64, 1, gains));  // Volume still applies
+    CHECK(gains[0] == 0.f);
 }
 
 static void TestConvertAppliesFadeRamp() {
@@ -451,6 +458,27 @@ static void TestTimelineShowsTargetDuringSeek() {
     CHECK(timeline.outputTimeMs(44100) == 91000);    // And counts up from the target
 }
 
+static void TestTimelineCountsQueuedAudio() {
+    TrackTimeline timeline;
+    timeline.startStream(1000);
+    timeline.onWritten(800);
+    CHECK(timeline.queuedFrames(0) == 800);
+    CHECK(timeline.queuedFrames(300) == 500);
+    CHECK(timeline.queuedFrames(800) == 0);
+
+    // A gapless track adds to the previous track's unheard audio.
+    timeline.startGaplessTrack();
+    timeline.onWritten(100);
+    CHECK(timeline.queuedFrames(700) == 200);
+
+    // During a seek the played count is out of date and must be ignored.
+    timeline.seek(5000);
+    timeline.onWritten(50);
+    CHECK(timeline.queuedFrames(700) == 50);
+    timeline.finishSeek();
+    CHECK(timeline.queuedFrames(20) == 30);
+}
+
 static void TestTimelineEndReportClearsOnNewAudio() {
     TrackTimeline timeline;
     timeline.startStream(44100);
@@ -567,6 +595,28 @@ static void TestPositionContinuesAfterDeviceChange() {
     CHECK(tracker.submittedFrames() == 45100);
 }
 
+static void TestPositionNeverJumpsBackAfterUnderrun() {
+    PositionTracker tracker;
+    tracker.onBufferFilled(1000, 500);  // The decoder fell behind...
+    CHECK(tracker.playedFrames(1000) == 1000);
+    tracker.onBufferFilled(300, 0);     // ...and caught up before the silence played
+    CHECK(tracker.playedFrames(900) == 900);
+    CHECK(tracker.playedFrames(1000) == 1000);
+    CHECK(tracker.playedFrames(1250) == 1000);  // Hearing the silence
+    CHECK(tracker.playedFrames(1500) == 1000);
+    CHECK(tracker.playedFrames(1600) == 1100);
+    CHECK(tracker.playedFrames(1800) == 1300);
+}
+
+static void TestPositionAfterManyUnderruns() {
+    PositionTracker tracker;
+    for (int i = 0; i < 200; ++i) tracker.onBufferFilled(10, 5);  // More than are remembered
+    tracker.onBufferFilled(10, 0);
+    CHECK(tracker.playedFrames(200 * 15 + 10) == 2010);
+    CHECK(tracker.playedFrames(199 * 15 + 12) == 2000);  // Inside the newest silence
+    CHECK(tracker.playedFrames(198 * 15 + 4) == 1984);   // Inside the audio before it
+}
+
 // --- Requests between threads -----------------------------------------------
 
 static void TestPauseKeepsNewestRequest() {
@@ -575,6 +625,15 @@ static void TestPauseKeepsNewestRequest() {
     CHECK(control.setPaused(false) == true);
     CHECK(control.setPaused(true) == false);
     CHECK(control.wantPaused());
+}
+
+static void TestNewStreamKeepsPauseButForgetsSeeks() {
+    StreamControl control;
+    control.setPaused(true);  // Pressed while the next track is opening
+    control.requestFlush();
+    control.resetFlushes();
+    CHECK(control.wantPaused());
+    CHECK(control.latestFlush() == 0);
 }
 
 static void TestFlushRequestsAreNotLost() {
@@ -606,6 +665,12 @@ static void TestSettingsAreClamped() {
     high = ClampSettings(high);
     CHECK(high.ringMs == kMaxRingMs);
     CHECK(high.periodMs == kMaxPeriodMs);
+}
+
+static void TestRingHoldsAWholeBlockAtLowRates() {
+    CHECK(RingFrames(1000, 44100) == 44100);
+    CHECK(RingFrames(kMinRingMs, 44100) == 4410);  // Usual rates keep the chosen length
+    CHECK(RingFrames(kMinRingMs, 8000) == kMinRingFrames);
 }
 
 static void TestSettingsSurviveSaveAndLoad() {
@@ -670,17 +735,22 @@ int main() {
     TestPositionIgnoresLeadingSilence();
     TestPositionStopsAtEndOfAudio();
     TestPositionContinuesAfterDeviceChange();
+    TestPositionNeverJumpsBackAfterUnderrun();
+    TestPositionAfterManyUnderruns();
 
     TestTimelineCountsAFreshTrack();
     TestTimelineGaplessTrackStartsAtZero();
     TestTimelineSeekAddsTheTarget();
     TestTimelineShowsTargetDuringSeek();
+    TestTimelineCountsQueuedAudio();
     TestTimelineEndReportClearsOnNewAudio();
 
     TestPauseKeepsNewestRequest();
+    TestNewStreamKeepsPauseButForgetsSeeks();
     TestFlushRequestsAreNotLost();
 
     TestSettingsAreClamped();
+    TestRingHoldsAWholeBlockAtLowRates();
     TestSettingsSurviveSaveAndLoad();
 
     if (g_failures) {

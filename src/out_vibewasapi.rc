@@ -17,7 +17,8 @@ BEGIN
     LTEXT           "Device period (ms, 0 = default):", -1, 7, 100, 110, 8
     EDITTEXT        IDC_PERIODMS, 120, 98, 40, 12, ES_NUMBER | ES_AUTOHSCROLL
     GROUPBOX        "Now playing", -1, 7, 118, 246, 62
-    LTEXT           "", IDC_STATUS, 13, 129, 234, 48
+    // SS_NOPREFIX shows "&" in a device name as it is, not as an underlined shortcut.
+    LTEXT           "", IDC_STATUS, 13, 129, 234, 48, SS_NOPREFIX
     GROUPBOX        "Exclusive-mode formats this device accepts (stereo)", -1, 7, 186, 246, 72
     EDITTEXT        IDC_FORMATS, 13, 198, 234, 54, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL
     LTEXT           "Changes apply from the next track.", -1, 7, 266, 138, 8
